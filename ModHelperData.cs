@@ -2,8 +2,8 @@ namespace UsefulUtilities;
 
 public static class ModHelperData
 {
-    public const string WorksOnVersion = "57.2";
-    public const string Version = "1.4.12";
+    public const string WorksOnVersion = "58.0";
+    public const string Version = "1.4.13";
     public const string Name = "Useful Utilities";
 
     public const string Description =

@@ -9,6 +9,7 @@ using BTD_Mod_Helper.Api.Towers;
 using HarmonyLib;
 using Il2Cpp;
 using Il2CppAssets.Scripts.Data.ParagonData;
+using Il2CppAssets.Scripts.Models.Towers;
 using Il2CppAssets.Scripts.Models.Towers.Behaviors;
 using Il2CppAssets.Scripts.Simulation.Towers;
 using Il2CppAssets.Scripts.Simulation.Towers.Behaviors;
@@ -23,6 +24,7 @@ using UnityEngine;
 using static BTD_Mod_Helper.Api.Enums.VanillaSprites;
 using Il2CppAssets.Scripts.Models.Towers.Upgrades;
 using Il2CppAssets.Scripts.Models.TowerSets;
+using Il2CppSystem.IO;
 
 #if USEFUL_UTILITIES
 namespace UsefulUtilities.Utilities;
@@ -49,19 +51,44 @@ public class SacrificeHelperUtility : IModSettings
     protected override bool CreateCategory => true;
 #endif
 
-    private static readonly ModSettingBool TempleSacrificeInfo = new(true)
+    private static readonly ModSettingBool OldTempleSacrificeInfo = new(false)
     {
         description =
-            "Shows indicators for Sun Temple and True Sun God sacrifices for how much of each tower category is in range.",
+            "Shows the older tower selection menu indicators for how much of each tower category is in range " +
+            "of a Sun Temple / True Sun God sacrifice.",
         icon = SunTempleIcon
     };
 
-    private static readonly ModSettingBool ParagonSacrificeInfo = new(true)
+    private static readonly ModSettingBool OldParagonSacrificeInfo = new(false)
     {
         description =
-            "Shows indicators for Paragon sacrifices for how what degree the paragon will be, " +
+            "Shows the older tower selection menu indicators for what degree a Paragon sacrifice will be, " +
             "and also how much power is coming from each source.",
         icon = PerfectParagonIcon
+    };
+
+    private static readonly ModSettingBool AlwaysShowParagonDegreePrediction = new(true)
+    {
+        description =
+            "Always shows the predicted Paragon degree on the Paragon confirmation popup, " +
+            "even without the Degrees of Insight Monkey Knowledge.",
+        icon = KnowledgeIcon
+    };
+
+    private static readonly ModSettingBool UncappedParagonDegreePrediction = new(true)
+    {
+        description =
+            "Lets the Paragon degree prediction show the true resulting degree, " +
+            "instead of capping it at the highest degree you've previously achieved for that Paragon.",
+        icon = ParagonIcon
+    };
+
+    private static readonly ModSettingBool AlwaysShowTemplePrediction = new(true)
+    {
+        description =
+            "Always shows the contributing sacrifice values on the Sun Temple / True Sun God confirmation popup, " +
+            "even without the Sun's Enlightenment Monkey Knowledge.",
+        icon = SunTempleIcon
     };
 
 #if !USEFUL_UTILITIES
@@ -80,6 +107,14 @@ public class SacrificeHelperUtility : IModSettings
         {
             Utils.DefaultTemple(templeUpgrade);
             Utils.DefaultGod(godUpgrade);
+        }
+
+        foreach (var templeModel in gameModel.GetTowersWithBaseId(TowerType.SuperMonkey).ToArray()
+                     .Where(tower => tower.appliedUpgrades?.Contains(UpgradeType.SunTemple) == true &&
+                                     !tower.appliedUpgrades.Contains(UpgradeType.TrueSunGod))
+                     .Select(tower => tower.GetBehavior<MonkeyTempleModel>()))
+        {
+            templeModel.towerGroupCount = SacrificeHelperMod.FourCategorySunTemples ? 4 : 3;
         }
     }
 #endif
@@ -122,15 +157,12 @@ public class SacrificeHelperUtility : IModSettings
 
         public override void SetupTheme(BaseTSMTheme theme)
         {
-            if (ParagonSacrificeInfo)
+            if (OldParagonSacrificeInfo)
             {
                 CreateParagonStuff(theme);
             }
 
-            if (TempleSacrificeInfo)
-            {
-                CreateTempleStuff(theme);
-            }
+            CreateTempleStuff(theme);
         }
 
         private void CreateParagonStuff(BaseTSMTheme theme)
@@ -187,15 +219,12 @@ public class SacrificeHelperUtility : IModSettings
         {
             if (tower == null) return;
 
-            if (ParagonSacrificeInfo)
+            if (OldParagonSacrificeInfo)
             {
                 UpdateParagonStuff(tower);
             }
 
-            if (TempleSacrificeInfo)
-            {
-                UpdateTempleStuff(tower);
-            }
+            UpdateTempleStuff(tower);
 
             UpdateExtraInfo();
         }
@@ -222,11 +251,20 @@ public class SacrificeHelperUtility : IModSettings
         {
             var canUpgradeToTemple = tower.Def.upgrades?.Any(model => model.upgrade == UpgradeType.SunTemple) == true;
             var canUpgradeToGod = tower.Def.upgrades?.Any(model => model.upgrade == UpgradeType.TrueSunGod) == true;
-            templeStuff.SetActive(canUpgradeToTemple || canUpgradeToGod);
-            if (canUpgradeToTemple || canUpgradeToGod)
+            var canUpgrade = canUpgradeToTemple || canUpgradeToGod;
+#if USEFUL_UTILITIES
+            templeStuff.SetActive(canUpgrade && OldTempleSacrificeInfo);
+#else
+            templeStuff.SetActive(canUpgrade);
+#endif
+            if (canUpgrade && OldTempleSacrificeInfo)
             {
                 var worths = Utils.GetTowerWorths(tower.tower);
+#if USEFUL_UTILITIES
                 var colors = Utils.GetColors(worths, canUpgradeToGod);
+#else
+                var colors = Utils.GetColors(worths, canUpgradeToGod || SacrificeHelperMod.FourCategorySunTemples);
+#endif
 
                 var towerSets = TowerSet.AllMonkeyTowerSets.Enumerate().ToList();
                 var details = sacrificeTowerSets.ToList();
@@ -243,15 +281,12 @@ public class SacrificeHelperUtility : IModSettings
 
         private void UpdateExtraInfo()
         {
-            if (ParagonSacrificeInfo)
+            if (OldParagonSacrificeInfo)
             {
                 extraParagonInfo.SetActive(showingExtraParagonInfo);
             }
 
-            if (TempleSacrificeInfo)
-            {
-                extraSacrificeInfo.SetActive(showingExtraTempleInfo);
-            }
+            extraSacrificeInfo.SetActive(OldTempleSacrificeInfo && showingExtraTempleInfo);
         }
 
         private static ModHelperText CreateInfoLine(ModHelperPanel parent, string id, string icon)
@@ -363,6 +398,7 @@ public class SacrificeHelperUtility : IModSettings
                                     AutoSacrificeMode.Sacrifice2222 => 200_000,
                                     _ => 150_000
                                 };
+
         }
 
         public static void ModifyTemple(UpgradeModel upgradeModel)
@@ -371,6 +407,7 @@ public class SacrificeHelperUtility : IModSettings
             var baseCost = Game.instance.model.GetUpgrade(upgradeModel.name).cost;
             var mod = SacrificeHelperMod.TempleAlternateCostMod;
             upgradeModel.cost = CostHelper.CostForDifficulty((int) (baseCost * mod), InGame.instance);
+
         }
 
         public static void DefaultGod(UpgradeModel upgradeModel)
@@ -490,8 +527,8 @@ public class SacrificeHelperUtility : IModSettings
                 ? GetParagonUpgrade(tower.tower).cost
                 : tower.GetUpgradeCost(0, 6, -1, true);
 
-            var powerFromMoneySpent = bonus * degreeDataModel.moneySpentOverX /
-                                      ((1 + degreeDataModel.paidContributionPenalty) * paragonCost);
+            var powerFromMoneySpent = Mathf.Ceil(bonus * degreeDataModel.moneySpentOverX /
+                                      ((1 + degreeDataModel.paidContributionPenalty) * paragonCost));
             var bonusInvestment = new ParagonTower.InvestmentInfo
             {
                 powerFromMoneySpent = powerFromMoneySpent
@@ -517,7 +554,7 @@ public class SacrificeHelperUtility : IModSettings
                                    tts.Def.GetChild<ParagonSacrificeBonusModel>() != null))
                     .OrderBy(tts => paragonTower.GetTowerInvestment(tts.tower).totalInvestment)
                     .Select(tts => paragonTower.GetTowerInvestment(tts.tower, tts.Def.tier >= 5 ? index++ : 3))
-                    .Aggregate(bonusInvestment, paragonTower.CombineInvestments);
+                    .Aggregate(bonusInvestment, (a, b) => ParagonTower.CombineInvestments(a, b, tower.tower.Sim));
             }
 
 
@@ -543,64 +580,60 @@ public class SacrificeHelperUtility : IModSettings
         }
     }
 
-    [HarmonyPatch(typeof(ParagonConfirmationPopup), nameof(ParagonConfirmationPopup.UpdateCurrentInvestment))]
-    internal static class ParagonConfirmationPopup_UpdateCurrentInvestment
-    {
-        [HarmonyPostfix]
-        private static void Postfix(ParagonConfirmationPopup __instance, float current)
-        {
-            var tower = TowerSelectionMenu.instance.selectedTower;
-            var bonus = current;
-            var upgradeCost = Utils.GetParagonUpgrade(tower.tower).cost;
-
-            if (__instance.upgradeCost != 0 && InGame.Bridge.GetCash() < upgradeCost)
-            {
-                // Handle Paragonomics negative degree
-                bonus += __instance.upgradeCost;
-                bonus -= upgradeCost;
-            }
-
-            var degree = Utils.GetParagonDegree(tower, out _, bonus);
-
-            var text = __instance.transform.GetComponentFromChildrenByName<NK_TextMeshProUGUI>("DegreeText");
-            text.SetText(degree.ToString());
-            text.color = Color.white;
-            if (degree >= 100 &&
-                (bool?) ModHelper.GetMod("Paragonomics")?.ModSettings["NoDegreeLimit"].GetValue() != true)
-            {
-                text.color = Color.green;
-            }
-        }
-    }
-
     [HarmonyPatch(typeof(ParagonConfirmationPopup), nameof(ParagonConfirmationPopup.Init),
-        typeof(Il2CppSystem.Action<double>), typeof(Il2CppSystem.Action), typeof(int), typeof(int), typeof(int),
-        typeof(PopupScreen.BackGround), typeof(Popup.TransitionAnim))]
+        typeof(int), typeof(int), typeof(int), typeof(TowerToSimulation), typeof(bool))]
     internal static class ParagonConfirmationPopup_Init
     {
+        [HarmonyPrefix]
+        private static void Prefix(TowerToSimulation? selectedTower, ref bool showDegreePrediction)
+        {
+            if (AlwaysShowParagonDegreePrediction && selectedTower != null)
+            {
+                showDegreePrediction = true;
+            }
+        }
+
         [HarmonyPostfix]
         private static void Postfix(ParagonConfirmationPopup __instance)
         {
-            var tower = TowerSelectionMenu.instance.selectedTower;
-            var bonus = 0;
-            var upgradeCost = Utils.GetParagonUpgrade(tower.tower).cost;
-            if (__instance.upgradeCost != 0 && InGame.Bridge.GetCash() < upgradeCost)
-            {
-                // Handle Paragonomics negative degree
-                bonus += __instance.upgradeCost;
-                bonus -= upgradeCost;
-            }
+            if (!UncappedParagonDegreePrediction || !__instance.showDegreePrediction) return;
 
-            var degree = Utils.GetParagonDegree(tower, out _, bonus);
-
-            var mainObject = __instance.animator.gameObject;
-
-            var indicator =
-                ModHelperImage.Create(new Info("DegreeIndicator", 0, -450, 250, 250), UpgradeContainerParagon);
-            mainObject.AddModHelperComponent(indicator);
-            indicator.AddText(new Info("DegreeText", InfoPreset.FillParent), degree.ToString(), 100f);
+            __instance.highestDegreeValue = int.MaxValue;
+            __instance.UpdateCurrentInvestment(__instance.currentSlider.value);
         }
     }
+
+    [HarmonyPatch(typeof(SunTempleConfirmationPopup), nameof(SunTempleConfirmationPopup.Init),
+        typeof(Il2CppSystem.Action), typeof(Il2CppSystem.Action), typeof(PopupScreen.BackGround),
+        typeof(Popup.TransitionAnim), typeof(bool), typeof(bool), typeof(TowerToSimulation))]
+    internal static class SunTempleConfirmationPopup_Init
+    {
+        [HarmonyPrefix]
+        private static void Prefix(ref bool showStats)
+        {
+            if (AlwaysShowTemplePrediction)
+            {
+                showStats = true;
+            }
+        }
+    }
+
+#if !USEFUL_UTILITIES
+    [HarmonyPatch(typeof(SunTempleConfirmationPopup), nameof(SunTempleConfirmationPopup.UpdateSacrificeValues))]
+    internal static class SunTempleConfirmationPopup_UpdateSacrificeValues
+    {
+        [HarmonyPostfix]
+        private static void Postfix(SunTempleConfirmationPopup __instance)
+        {
+            if (!SacrificeHelperMod.FourCategorySunTemples || __instance.trueSunTemple) return;
+
+            __instance.primaryAmountTxt.color = Color.white;
+            __instance.militaryAmountTxt.color = Color.white;
+            __instance.magicAmountTxt.color = Color.white;
+            __instance.supportAmountTxt.color = Color.white;
+        }
+    }
+#endif
 }
 
 internal static class TowerSetExt
@@ -617,6 +650,7 @@ internal static class TowerSetExt
                 {
                     yield return (TowerSet) i;
                 }
+
                 i *= 2;
             }
         }

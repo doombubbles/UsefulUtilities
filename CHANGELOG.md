@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.13] - 2026-12-01
+
+- Fixed for BTD6 v58
+- Sacrifice Helper: Removed the custom paragon Degree Indicator in the popup in favor of NK's new built-in one
+- Sacrifice Helper: Added settings (default true) to always show NK's paragon degree / temple sacrifice predictions without their MKs
+  - Also an UncappedParagonDegreePrediction setting to not cap the prediction at your highest achieved degree
+- Sacrifice Helper: Old tower selection menu paragon / temple indicators are now behind OldParagonSacrificeInfo / OldTempleSacrificeInfo (default false)
+
 ## [1.4.12] - 2026-10-19
 
 - Fixed In Game Hero Switch allowing cycling to heroes not allowed by challenge restrictions
@@ -290,7 +298,8 @@ be removed as it can still be useful for finding a very tiny mearby placement sp
 
 - Initial Release
 
-[unreleased]: https://github.com/doombubbles/UsefulUtilities/compare/1.4.12...HEAD
+[unreleased]: https://github.com/doombubbles/UsefulUtilities/compare/1.4.13...HEAD
+[1.4.13]: https://github.com/doombubbles/UsefulUtilities/compare/1.4.12...1.4.13
 [1.4.12]: https://github.com/doombubbles/UsefulUtilities/compare/1.4.11...1.4.12
 [1.4.11]: https://github.com/doombubbles/UsefulUtilities/compare/1.4.10...1.4.11
 [1.4.10]: https://github.com/doombubbles/UsefulUtilities/compare/1.4.9...1.4.10
