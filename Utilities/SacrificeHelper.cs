@@ -558,25 +558,15 @@ public class SacrificeHelperUtility : IModSettings
             }
 
 
-            var degree = 0L;
+            var totalInvestment = investmentInfo.totalInvestment;
 
-            if (ModHelper.HasMod("Paragonomics", out var paragonomics))
+            if (ModHelper.HasMod("Paragonomics", out var paragonomics) &&
+                (totalInvestment < 0 || totalInvestment > degreeDataModel.MaxInvestment))
             {
-                degree = (int) paragonomics.Call("GetDegree", investmentInfo.totalInvestment);
-            }
-            else
-            {
-                while (investmentInfo.totalInvestment >= degreeDataModel.powerDegreeRequirements[(int) degree])
-                {
-                    degree++;
-                    if (degree == degreeDataModel.powerDegreeRequirements.Length)
-                    {
-                        break;
-                    }
-                }
+                return (int) paragonomics.Call("GetDegree", totalInvestment);
             }
 
-            return degree;
+            return ParagonTower.UpdateDegreeFromInvestment(totalInvestment, tower.tower.Sim, tower.tower);
         }
     }
 
@@ -600,6 +590,22 @@ public class SacrificeHelperUtility : IModSettings
 
             __instance.highestDegreeValue = int.MaxValue;
             __instance.UpdateCurrentInvestment(__instance.currentSlider.value);
+        }
+    }
+
+    [HarmonyPatch(typeof(TowerToSimulation), nameof(TowerToSimulation.GetParagonDegreePrediction))]
+    internal static class TowerToSimulation_GetParagonDegreePrediction
+    {
+        [HarmonyPrefix]
+        private static bool Prefix(TowerToSimulation __instance, int upgradeCost, int investment, ref int __result)
+        {
+            if (!ModHelper.HasMod("Paragonomics")) return true;
+
+            var paragonCost = Utils.GetParagonUpgrade(__instance.tower).cost;
+            var subprime = !__instance.IsParagon && upgradeCost != 0 && InGame.Bridge.GetCash() < paragonCost;
+            var bonus = subprime ? investment + upgradeCost - paragonCost : investment;
+            __result = (int) Utils.GetParagonDegree(__instance, out _, bonus);
+            return false;
         }
     }
 
