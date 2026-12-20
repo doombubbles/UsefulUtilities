@@ -21,7 +21,8 @@ shop for BTD6 utilities.
     - Or, the 'Any' mode makes any upgrade attempt queue the upgrade if you don't have the cash for it.
     - Or it can be turned 'Off' entirely
   - A list of currently queued upgrades is visible in the top left by the Cash display
-    - Additionally, in the tower selection menu, the upgrade pips will be labeled with their position in queue
+    - Right-clicking an upgrade in that list selects the tower it's queued on
+    - Additionally, in the tower selection menu, queued upgrade pips are highlighted blue and labeled with their position in queue
     - Clicking on the visual indicators in either place will cancel that queued upgrade
   - If you try to Paste a tower when you don't have enough money, you'll now
 - In Game Charts
