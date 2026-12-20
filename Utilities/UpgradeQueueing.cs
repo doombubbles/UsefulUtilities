@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using BTD_Mod_Helper;
 using BTD_Mod_Helper.Api.Components;
+using BTD_Mod_Helper.Api.Enums;
 using BTD_Mod_Helper.Api.ModOptions;
 using HarmonyLib;
 using Il2CppAssets.Scripts;
@@ -18,6 +19,7 @@ using Il2CppInterop.Runtime.Attributes;
 using Il2CppNinjaKiwi.Common;
 using MelonLoader;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace UsefulUtilities.Utilities;
@@ -104,6 +106,8 @@ public class UpgradeQueueing : UsefulUtility
     public override void OnUpdate()
     {
         if (Off || InGame.instance == null || InGame.Bridge == null) return;
+
+        TryCreateBluePipSprite();
 
         if (delay > 0) delay -= Time.unscaledDeltaTime;
 
@@ -374,6 +378,13 @@ public class UpgradeQueueing : UsefulUtility
                 var index = QueuedUpgrades.FindIndex(upgrade =>
                     upgrade.TowerId == __instance.tts.Id && upgrade.Path == __instance.path && upgrade.Tier == tier);
 
+                if (tierObject.onImage != null)
+                {
+                    var pip = GetOrCreateBluePip(tierObject);
+                    ApplyBluePipSprite(pip, tierObject.onImage.sprite);
+                    pip.gameObject.SetActive(index > -1);
+                }
+
                 var text = tierObject.GetComponentInChildren<ModHelperText>(true);
 
                 if (text is null)
@@ -383,6 +394,7 @@ public class UpgradeQueueing : UsefulUtility
                     text.EnableAutoSizing();
                 }
 
+                text.transform.SetAsLastSibling();
                 text.SetText(index > -1 ? (index + 1).ToString() : "");
 
                 var button = tierObject.gameObject.GetComponentOrAdd<Button>();
@@ -395,6 +407,209 @@ public class UpgradeQueueing : UsefulUtility
                     button.onClick.RemoveAllListeners();
                 }
             }
+        }
+    }
+
+    private static void SelectTower(QueuedUpgrade queuedUpgrade)
+    {
+        var tts = InGame.Bridge.GetAllTowers().ToIl2CppList().ToArray().FirstOrDefault(t => t.Id == queuedUpgrade.TowerId);
+        if (tts == null || !tts.IsSelectable) return;
+
+        InGame.instance.InputManager.SetSelected(tts);
+    }
+
+    [HarmonyPatch(typeof(Button), nameof(Button.OnPointerClick))]
+    internal static class Button_OnPointerClick
+    {
+        [HarmonyPostfix]
+        internal static void Postfix(Button __instance, PointerEventData eventData)
+        {
+            if (eventData.button != PointerEventData.InputButton.Right) return;
+
+            var icon = __instance.GetComponent<QueuedUpgradeIcon>();
+            if (icon == null || icon.upgrade == null) return;
+
+            SelectTower(icon.upgrade);
+        }
+    }
+
+    private const string BluePipName = "QueuedPip";
+    private const float BluePipHue = 0.58f;
+    private static Sprite? bluePipSprite;
+    private static bool bluePipFailed;
+    private static readonly HashSet<int> fallbackPips = [];
+
+    private static void TryCreateBluePipSprite()
+    {
+        if (bluePipSprite != null || bluePipFailed) return;
+
+        var menu = TowerSelectionMenu.instance;
+        if (menu == null || menu.upgradeButtons == null) return;
+
+        foreach (var upgradeObject in menu.upgradeButtons)
+        {
+            if (upgradeObject == null || upgradeObject.tiers == null) continue;
+
+            foreach (var tierObject in upgradeObject.tiers)
+            {
+                if (tierObject == null || tierObject.onImage == null || tierObject.onImage.sprite == null) continue;
+
+                GetBluePipSprite(tierObject.onImage.sprite);
+
+                if (menu.selectedTower != null)
+                {
+                    foreach (var u in menu.upgradeButtons)
+                    {
+                        u.UpdateVisuals(u.path, false);
+                    }
+                }
+
+                return;
+            }
+        }
+    }
+
+    private static void ApplyBluePipSprite(Image pip, Sprite? green)
+    {
+        var blue = GetBluePipSprite(green);
+        if (blue != null)
+        {
+            if (pip.sprite != blue) pip.sprite = blue;
+            pip.enabled = true;
+            return;
+        }
+
+        if (!bluePipFailed)
+        {
+            pip.enabled = false;
+            return;
+        }
+
+        if (fallbackPips.Add(pip.GetInstanceID()))
+        {
+            pip.SetSprite(VanillaSprites.BlueBtnSquareSmall);
+        }
+    }
+
+    private static Image GetOrCreateBluePip(TierObject tierObject)
+    {
+        var onImage = tierObject.onImage;
+        var parent = onImage.transform == tierObject.transform ? tierObject.transform : onImage.transform.parent;
+
+        var existing = parent.Find(BluePipName);
+        if (existing != null) return existing.GetComponent<Image>();
+
+        var pipObject = new GameObject(BluePipName);
+        var rect = pipObject.AddComponent<RectTransform>();
+        rect.SetParent(parent, false);
+
+        if (parent == onImage.transform.parent)
+        {
+            var source = onImage.rectTransform;
+            rect.anchorMin = source.anchorMin;
+            rect.anchorMax = source.anchorMax;
+            rect.pivot = source.pivot;
+            rect.anchoredPosition = source.anchoredPosition;
+            rect.sizeDelta = source.sizeDelta;
+            rect.localScale = source.localScale;
+            rect.localRotation = source.localRotation;
+        }
+        else
+        {
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+        }
+
+        rect.SetAsLastSibling();
+
+        var image = pipObject.AddComponent<Image>();
+        image.type = onImage.type;
+        image.preserveAspect = onImage.preserveAspect;
+        image.pixelsPerUnitMultiplier = onImage.pixelsPerUnitMultiplier;
+        image.raycastTarget = false;
+
+        return image;
+    }
+
+    private static Sprite? GetBluePipSprite(Sprite? green)
+    {
+        if (bluePipSprite != null) return bluePipSprite;
+        if (green == null || bluePipFailed) return null;
+
+        RenderTexture? renderTexture = null;
+        var previous = RenderTexture.active;
+        try
+        {
+            if (green.packed && green.packingRotation != SpritePackingRotation.None)
+            {
+                bluePipFailed = true;
+                return null;
+            }
+
+            var source = green.texture;
+            var area = green.textureRect;
+            var width = Mathf.RoundToInt(area.width);
+            var height = Mathf.RoundToInt(area.height);
+
+            renderTexture = RenderTexture.GetTemporary(source.width, source.height, 0, RenderTextureFormat.ARGB32);
+            Graphics.Blit(source, renderTexture);
+            RenderTexture.active = renderTexture;
+
+            var copy = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            copy.ReadPixels(new Rect(area.x, area.y, width, height), 0, 0);
+            copy.Apply();
+
+            var pixels = copy.GetPixels();
+
+            float hueSum = 0;
+            var hueCount = 0;
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                var c = pixels[i];
+                Color.RGBToHSV(c, out var h, out var s, out _);
+                if (c.a > 0.5f && s > 0.3f)
+                {
+                    hueSum += h;
+                    hueCount++;
+                }
+            }
+
+            var shift = BluePipHue - (hueCount > 0 ? hueSum / hueCount : 0.33f);
+
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                var c = pixels[i];
+                Color.RGBToHSV(c, out var h, out var s, out var v);
+                h = ((h + shift) % 1 + 1) % 1;
+                var blue = Color.HSVToRGB(h, s, v);
+                blue.a = c.a;
+                pixels[i] = blue;
+            }
+
+            copy.SetPixels(pixels);
+            copy.Apply();
+
+            var pivot = new Vector2(green.pivot.x / green.rect.width, green.pivot.y / green.rect.height);
+            bluePipSprite = Sprite.Create(copy, new Rect(0, 0, width, height), pivot, green.pixelsPerUnit, 0,
+                SpriteMeshType.FullRect, green.border);
+
+            copy.hideFlags = HideFlags.DontUnloadUnusedAsset;
+            bluePipSprite.hideFlags = HideFlags.DontUnloadUnusedAsset;
+
+            return bluePipSprite;
+        }
+        catch (Exception e)
+        {
+            bluePipFailed = true;
+            ModHelper.Warning<UsefulUtilitiesMod>($"Couldn't make the blue queued pip, using a fallback: {e.Message}");
+            return null;
+        }
+        finally
+        {
+            RenderTexture.active = previous;
+            if (renderTexture != null) RenderTexture.ReleaseTemporary(renderTexture);
         }
     }
 

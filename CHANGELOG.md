@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Upgrade Queueing: Queued upgrade pips are now highlighted blue (still showing their position in queue)
+- Upgrade Queueing: Right-clicking a queued upgrade by the Cash display selects the tower it's queued on
+
 ## [1.4.14] - 2026-12-01
 
 - Sacrifice Helper: Additional fixes to work with Paragonomics for v58
